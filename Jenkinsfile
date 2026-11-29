@@ -2,6 +2,13 @@
 pipeline {
     agent any
 
+    parameters {
+        booleanParam(
+            name: 'SIMULATE_DEPLOY_FAILURE',
+            defaultValue: false,
+            description: 'Testing only: simulate an unhealthy deployment to verify rollback'
+        )
+    }
     environment {
         IMAGE_NAME = 'employee-api'
 	IMAGE_DIGEST = ''
@@ -287,10 +294,20 @@ pipeline {
                 script: """
                     docker rm -f ${CONTAINER_NAME} || true
 
-                    docker run -d \
-                        --name ${CONTAINER_NAME} \
-                        -p ${APP_PORT}:5000 \
-                        ${deploymentImage}
+                    if [ "${SIMULATE_DEPLOY_FAILURE}" = "true" ]; then
+			    echo "TEST MODE: Starting an intentionally unhealthy container"
+
+			    docker run -d \
+				--name ${CONTAINER_NAME} \
+				-p ${APP_PORT}:5000 \
+				--entrypoint sleep \
+				${deploymentImage} 300
+			else
+			    docker run -d \
+				--name ${CONTAINER_NAME} \
+				-p ${APP_PORT}:5000 \
+				${deploymentImage}
+			fi
 
                     echo "Waiting for application health check..."
 

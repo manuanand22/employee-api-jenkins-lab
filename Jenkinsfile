@@ -128,43 +128,53 @@ pipeline {
             }
         }
 
-	stage('Retrieve Image Digest') {
-    steps {
-        script {
-            withCredentials([
-                usernamePassword(
-                    credentialsId: 'dockerhub-credentials',
-                    usernameVariable: 'DOCKERHUB_USER',
-                    passwordVariable: 'DOCKERHUB_TOKEN'
-                )
-            ]) {
-                def repoDigest = sh(
-                    script: """
-                        docker image inspect \
-                        "\$DOCKERHUB_USER/\$IMAGE_NAME:\$BUILD_NUMBER" \
-                        --format '{{index .RepoDigests 0}}'
-                    """,
-                    returnStdout: true
-                ).trim()
+		stage('Retrieve Image Digest') {
+		    steps {
+			script {
+			    withCredentials([
+				usernamePassword(
+				    credentialsId: 'dockerhub-credentials',
+				    usernameVariable: 'DOCKERHUB_USER',
+				    passwordVariable: 'DOCKERHUB_TOKEN'
+				)
+			    ]) {
+				def repoDigest = sh(
+				    script: """
+				        docker image inspect \
+				        "\$DOCKERHUB_USER/\$IMAGE_NAME:\$BUILD_NUMBER" \
+				        --format '{{index .RepoDigests 0}}'
+				    """,
+				    returnStdout: true
+				).trim()
 
-                echo "Raw repository digest: ${repoDigest}"
+				echo "Raw repository digest: ${repoDigest}"
 
-                if (!repoDigest || !repoDigest.contains('@')) {
-                    error("Could not retrieve a valid repository digest. Raw output: ${repoDigest}")
-                }
+				if (!repoDigest || !repoDigest.contains('@')) {
+				    error("Could not retrieve a valid repository digest")
+				}
 
-                def digest = repoDigest.substring(repoDigest.indexOf('@') + 1)
+				def digest = repoDigest.substring(repoDigest.indexOf('@') + 1)
 
-                if (!digest.startsWith('sha256:')) {
-                    error("Invalid image digest: ${digest}")
-                }
+				if (!digest.startsWith('sha256:')) {
+				    error("Invalid image digest: ${digest}")
+				}
 
-                env.IMAGE_DIGEST = digest
-                echo "Image digest successfully retrieved: ${env.IMAGE_DIGEST}"
-            }
-        }
-    }
-}
+				env.IMAGE_DIGEST = digest
+
+				echo "Stored digest: ${env.IMAGE_DIGEST}"
+
+				sh '''
+				    if [ -z "$IMAGE_DIGEST" ]; then
+				        echo "ERROR: IMAGE_DIGEST is empty"
+				        exit 1
+				    fi
+
+				    echo "Shell verification: $IMAGE_DIGEST"
+				'''
+			    }
+			}
+		    }
+		}
 
 	stage('Cosign Sign Image') {
 	    steps {

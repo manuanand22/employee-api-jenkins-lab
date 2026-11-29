@@ -253,6 +253,19 @@ pipeline {
       stage('Deploy and Verify') {
     steps {
         script {
+            // Read the digest verified by the previous Cosign stage
+            def digest = readFile('image-digest.txt').trim()
+
+            if (!(digest ==~ /^sha256:[0-9a-f]{64}$/)) {
+                error("Invalid image digest: ${digest}")
+            }
+
+            def deploymentImage =
+                "manuanand22/employee-api@${digest}"
+
+            echo "Verified deployment image: ${deploymentImage}"
+
+            // Capture existing deployment for rollback
             echo "Checking existing deployment..."
 
             def previousImage = sh(
@@ -262,13 +275,22 @@ pipeline {
 
             echo "Previous image captured: ${previousImage}"
 
+            // Pull exact immutable image before stopping existing container
+            sh """
+                docker pull ${deploymentImage}
+            """
+
+            echo "Verified image pulled successfully."
+
+            // Deploy new version
             def deployStatus = sh(
                 script: """
                     docker rm -f ${CONTAINER_NAME} || true
+
                     docker run -d \
                         --name ${CONTAINER_NAME} \
                         -p ${APP_PORT}:5000 \
-                        ${IMAGE_NAME}:${BUILD_NUMBER}
+                        ${deploymentImage}
 
                     echo "Waiting for application health check..."
 
@@ -288,6 +310,7 @@ pipeline {
                 returnStatus: true
             )
 
+            // Rollback if deployment fails
             if (deployStatus != 0) {
                 echo "Deployment failed. Starting rollback..."
 
@@ -326,6 +349,7 @@ pipeline {
             }
 
             echo "Deployment completed successfully!"
+            echo "Deployed immutable image: ${deploymentImage}"
         }
     }
 }

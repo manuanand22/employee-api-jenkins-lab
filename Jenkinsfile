@@ -84,49 +84,49 @@ pipeline {
 	}
 
 
-	stage('Generate SBOM') {
-	    steps {
-		sh '''
-		    docker run --rm \
-		        -v /var/run/docker.sock:/var/run/docker.sock \
-		        -v trivy-cache:/root/.cache/ \
-		        -v jenkins_home:/var/jenkins_home \
-		        aquasec/trivy:0.76.2 \
-		        image \
-		        --format cyclonedx \
-		        --output "$WORKSPACE/employee-api-$BUILD_NUMBER-sbom.json" \
-		        employee-api:$BUILD_NUMBER
-		'''
+		stage('Generate SBOM') {
+		    steps {
+			sh '''
+			    docker run --rm \
+				-v /var/run/docker.sock:/var/run/docker.sock \
+				-v trivy-cache:/root/.cache/ \
+				-v jenkins_home:/var/jenkins_home \
+				aquasec/trivy:0.76.2 \
+				image \
+				--format cyclonedx \
+				--output "$WORKSPACE/employee-api-$BUILD_NUMBER-sbom.json" \
+				employee-api:$BUILD_NUMBER
+			'''
 
-		archiveArtifacts artifacts: 'employee-api-*-sbom.json',
-		                 fingerprint: true
-	    }
-	}
+			archiveArtifacts artifacts: 'employee-api-*-sbom.json',
+				         fingerprint: true
+		    }
+		}
 
-        stage('Push Docker Image') {
-            steps {
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'dockerhub-credentials',
-                        usernameVariable: 'DOCKERHUB_USER',
-                        passwordVariable: 'DOCKERHUB_TOKEN'
-                    )
-                ]) {
-                    sh '''
-                        echo "$DOCKERHUB_TOKEN" | docker login \
-                            -u "$DOCKERHUB_USER" \
-                            --password-stdin
+		stage('Push Docker Image') {
+		    steps {
+		        withCredentials([
+		            usernamePassword(
+		                credentialsId: 'dockerhub-credentials',
+		                usernameVariable: 'DOCKERHUB_USER',
+		                passwordVariable: 'DOCKERHUB_TOKEN'
+		            )
+		        ]) {
+		            sh '''
+		                echo "$DOCKERHUB_TOKEN" | docker login \
+		                    -u "$DOCKERHUB_USER" \
+		                    --password-stdin
 
-                        docker tag ${IMAGE_NAME}:${BUILD_NUMBER} \
-                            "$DOCKERHUB_USER/employee-api:${BUILD_NUMBER}"
+		                docker tag ${IMAGE_NAME}:${BUILD_NUMBER} \
+		                    "$DOCKERHUB_USER/employee-api:${BUILD_NUMBER}"
 
-                        docker push "$DOCKERHUB_USER/employee-api:${BUILD_NUMBER}"
+		                docker push "$DOCKERHUB_USER/employee-api:${BUILD_NUMBER}"
 
-                        docker logout
-                    '''
-                }
-            }
-        }
+		                docker logout
+		            '''
+		        }
+		    }
+		}
 
 		stage('Retrieve Image Digest') {
 		    steps {
@@ -161,9 +161,9 @@ pipeline {
 
 				echo "Extracted digest: ${digest}"
 
-				env['IMAGE_DIGEST'] = digest.toString()
+				writeFile file: 'image-digest.txt', text: digest
 
-				echo "Stored digest: ${env['IMAGE_DIGEST']}"
+				echo "Digest saved: ${readFile('image-digest.txt').trim()}"
 
 				sh '''
 				    if [ -z "$IMAGE_DIGEST" ]; then
@@ -178,36 +178,46 @@ pipeline {
 		    }
 		}
 
-	stage('Cosign Sign Image') {
+		stage('Cosign Sign Image') {
 	    steps {
-		withCredentials([
-		    usernamePassword(
-		        credentialsId: 'dockerhub-credentials',
-		        usernameVariable: 'DOCKERHUB_USER',
-		        passwordVariable: 'DOCKERHUB_TOKEN'
-		    ),
-		    file(
-		        credentialsId: 'cosign-private-key',
-		        variable: 'COSIGN_KEY_FILE'
-		    ),
-		    string(
-		        credentialsId: 'cosign-password',
-		        variable: 'COSIGN_PASSWORD'
-		    )
-		]) {
-		    sh '''
-		        set +x
+		script {
+		    def digest = readFile('image-digest.txt').trim()
 
-		        echo "$DOCKERHUB_TOKEN" | docker login \
-		            -u "$DOCKERHUB_USER" \
-		            --password-stdin
+		    if (!digest.startsWith('sha256:')) {
+		        error("Invalid image digest: ${digest}")
+		    }
 
-		        cosign sign --yes \
-		            --key "$COSIGN_KEY_FILE" \
-		            "$DOCKERHUB_USER/employee-api@$IMAGE_DIGEST"
+		    withCredentials([
+		        usernamePassword(
+		            credentialsId: 'dockerhub-credentials',
+		            usernameVariable: 'DOCKERHUB_USER',
+		            passwordVariable: 'DOCKERHUB_TOKEN'
+		        ),
+		        file(
+		            credentialsId: 'cosign-private-key',
+		            variable: 'COSIGN_KEY_FILE'
+		        ),
+		        string(
+		            credentialsId: 'cosign-password',
+		            variable: 'COSIGN_PASSWORD'
+		        )
+		    ]) {
+		        withEnv(["IMAGE_DIGEST=${digest}"]) {
+		            sh '''
+		                set +x
 
-		        docker logout
-		    '''
+		                echo "$DOCKERHUB_TOKEN" | docker login \
+		                    -u "$DOCKERHUB_USER" \
+		                    --password-stdin
+
+		                cosign sign --yes \
+		                    --key "$COSIGN_KEY_FILE" \
+		                    "$DOCKERHUB_USER/employee-api@$IMAGE_DIGEST"
+
+		                docker logout
+		            '''
+		        }
+		    }
 		}
 	    }
 	}

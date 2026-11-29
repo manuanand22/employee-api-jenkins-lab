@@ -294,7 +294,7 @@ pipeline {
                 script: """
                     docker rm -f ${CONTAINER_NAME} || true
 
-                    if [ "${SIMULATE_DEPLOY_FAILURE}" = "true" ]; then
+                    if [ "\$SIMULATE_DEPLOY_FAILURE" = "true" ]; then
 			    echo "TEST MODE: Starting an intentionally unhealthy container"
 
 			    docker run -d \

@@ -103,30 +103,34 @@ pipeline {
 		    }
 		}
 
+		
 		stage('Push Docker Image') {
 		    steps {
-		        withCredentials([
-		            usernamePassword(
-		                credentialsId: 'dockerhub-credentials',
-		                usernameVariable: 'DOCKERHUB_USER',
-		                passwordVariable: 'DOCKERHUB_TOKEN'
-		            )
-		        ]) {
-		            sh '''
-		                echo "$DOCKERHUB_TOKEN" | docker login \
-		                    -u "$DOCKERHUB_USER" \
-		                    --password-stdin
+			withCredentials([
+			    usernamePassword(
+				credentialsId: 'dockerhub-credentials',
+				usernameVariable: 'DOCKERHUB_USER',
+				passwordVariable: 'DOCKERHUB_TOKEN'
+			    )
+			]) {
+			    sh '''
+				set +x
+				export DOCKER_CONFIG=$(mktemp -d)
+				trap 'docker logout >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
 
-		                docker tag ${IMAGE_NAME}:${BUILD_NUMBER} \
-		                    "$DOCKERHUB_USER/employee-api:${BUILD_NUMBER}"
+				printf '%s' "$DOCKERHUB_TOKEN" | docker login \
+				    -u "$DOCKERHUB_USER" \
+				    --password-stdin
 
-		                docker push "$DOCKERHUB_USER/employee-api:${BUILD_NUMBER}"
+				docker tag ${IMAGE_NAME}:${BUILD_NUMBER} \
+				    "$DOCKERHUB_USER/employee-api:${BUILD_NUMBER}"
 
-		                docker logout
-		            '''
-		        }
+				docker push "$DOCKERHUB_USER/employee-api:${BUILD_NUMBER}"
+			    '''
+			}
 		    }
 		}
+
 
 		stage('Retrieve Image Digest') {
 		    steps {

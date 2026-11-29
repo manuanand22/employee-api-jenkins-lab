@@ -159,14 +159,16 @@ pipeline {
 				    error("Invalid image digest: ${digest}")
 				}
 
-				env.IMAGE_DIGEST = digest
+				echo "Extracted digest: ${digest}"
 
-				echo "Stored digest: ${env.IMAGE_DIGEST}"
+				env['IMAGE_DIGEST'] = digest.toString()
+
+				echo "Stored digest: ${env['IMAGE_DIGEST']}"
 
 				sh '''
 				    if [ -z "$IMAGE_DIGEST" ]; then
-				        echo "ERROR: IMAGE_DIGEST is empty"
-				        exit 1
+					echo "ERROR: IMAGE_DIGEST is empty"
+					exit 1
 				    fi
 
 				    echo "Shell verification: $IMAGE_DIGEST"

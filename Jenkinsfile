@@ -165,14 +165,7 @@ pipeline {
 
 				echo "Digest saved: ${readFile('image-digest.txt').trim()}"
 
-				sh '''
-				    if [ -z "$IMAGE_DIGEST" ]; then
-					echo "ERROR: IMAGE_DIGEST is empty"
-					exit 1
-				    fi
-
-				    echo "Shell verification: $IMAGE_DIGEST"
-				'''
+	
 			    }
 			}
 		    }

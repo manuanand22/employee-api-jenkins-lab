@@ -234,7 +234,10 @@ pipeline {
 				withEnv(["IMAGE_DIGEST=${digest}"]) {
 				    sh '''
 				        set -e
-
+					echo "Jenkins public key fingerprint:"
+					
+					sha256sum "$COSIGN_PUBLIC_KEY"
+				        
 				        echo "Verifying image signature..."
 
 				        cosign verify \

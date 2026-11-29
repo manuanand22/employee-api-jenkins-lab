@@ -219,6 +219,35 @@ pipeline {
 	    }
 	}
 
+	
+		stage('Cosign Verify Image') {
+		    steps {
+			script {
+			    def digest = readFile('image-digest.txt').trim()
+
+			    withCredentials([
+				file(
+				    credentialsId: 'cosign-public-key',
+				    variable: 'COSIGN_PUBLIC_KEY'
+				)
+			    ]) {
+				withEnv(["IMAGE_DIGEST=${digest}"]) {
+				    sh '''
+				        set -e
+
+				        echo "Verifying image signature..."
+
+				        cosign verify \
+				            --key "$COSIGN_PUBLIC_KEY" \
+				            "manuanand22/employee-api@$IMAGE_DIGEST"
+
+				        echo "Image signature verification successful!"
+				    '''
+				}
+			    }
+			}
+		    }
+		}
 
       stage('Deploy and Verify') {
     steps {

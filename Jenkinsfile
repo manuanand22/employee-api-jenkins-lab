@@ -166,6 +166,41 @@ pipeline {
     }
 }
 
+	stage('Cosign Sign Image') {
+	    steps {
+		withCredentials([
+		    usernamePassword(
+		        credentialsId: 'dockerhub-credentials',
+		        usernameVariable: 'DOCKERHUB_USER',
+		        passwordVariable: 'DOCKERHUB_TOKEN'
+		    ),
+		    file(
+		        credentialsId: 'cosign-private-key',
+		        variable: 'COSIGN_KEY_FILE'
+		    ),
+		    string(
+		        credentialsId: 'cosign-password',
+		        variable: 'COSIGN_PASSWORD'
+		    )
+		]) {
+		    sh '''
+		        set +x
+
+		        echo "$DOCKERHUB_TOKEN" | docker login \
+		            -u "$DOCKERHUB_USER" \
+		            --password-stdin
+
+		        cosign sign --yes \
+		            --key "$COSIGN_KEY_FILE" \
+		            "$DOCKERHUB_USER/employee-api@$IMAGE_DIGEST"
+
+		        docker logout
+		    '''
+		}
+	    }
+	}
+
+
       stage('Deploy and Verify') {
     steps {
         script {

@@ -63,8 +63,8 @@ pipeline {
                 '''
             }
         }
-	
-	
+
+
 	stage('Trivy Security Scan') {
 	    steps {
 		sh """
@@ -103,7 +103,7 @@ pipeline {
 		    }
 		}
 
-		
+
 		stage('Push Docker Image') {
 		    steps {
 			withCredentials([
@@ -169,7 +169,7 @@ pipeline {
 
 				echo "Digest saved: ${readFile('image-digest.txt').trim()}"
 
-	
+
 			    }
 			}
 		    }
@@ -201,25 +201,33 @@ pipeline {
 		    ]) {
 		        withEnv(["IMAGE_DIGEST=${digest}"]) {
 		            sh '''
-		                set +x
+				    set +x
+				    set -e
 
-		                echo "$DOCKERHUB_TOKEN" | docker login \
-		                    -u "$DOCKERHUB_USER" \
-		                    --password-stdin
+				    # Create temporary Docker credential storage
+				    export DOCKER_CONFIG=$(mktemp -d)
 
-		                cosign sign --yes \
-		                    --key "$COSIGN_KEY_FILE" \
-		                    "$DOCKERHUB_USER/employee-api@$IMAGE_DIGEST"
+				    # Always clean up credentials, even if signing fails
+				    trap 'docker logout >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
 
-		                docker logout
-		            '''
+				    # Authenticate with Docker Hub
+				    printf '%s' "$DOCKERHUB_TOKEN" | docker login \
+				        -u "$DOCKERHUB_USER" \
+				        --password-stdin
+
+				    # Sign the immutable image digest
+				    cosign sign --yes \
+				        --key "$COSIGN_KEY_FILE" \
+				        "$DOCKERHUB_USER/employee-api@$IMAGE_DIGEST"
+				'''
+
 		        }
 		    }
 		}
 	    }
 	}
 
-	
+
 		stage('Cosign Verify Image') {
 		    steps {
 			script {

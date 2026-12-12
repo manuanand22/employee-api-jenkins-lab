@@ -362,6 +362,108 @@ pipeline {
     }
 }
 
+        stage('Deploy to Kubernetes') {
+            steps {
+                script {
+                    // Use the immutable digest verified by Cosign
+                    def digest = readFile('image-digest.txt').trim()
+
+                    if (!(digest ==~ /^sha256:[0-9a-f]{64}$/)) {
+                        error("Invalid image digest: ${digest}")
+                    }
+
+                    def deploymentImage =
+                        "manuanand22/employee-api@${digest}"
+
+                    echo "Deploying verified image to Kubernetes: ${deploymentImage}"
+
+                    withCredentials([
+                        string(
+                            credentialsId: 'kubernetes-deployer-token',
+                            variable: 'K8S_TOKEN'
+                        ),
+                        file(
+                            credentialsId: 'employee-lab-ca',
+                            variable: 'K8S_CA'
+                        )
+                    ]) {
+                        withEnv(["DEPLOYMENT_IMAGE=${deploymentImage}"]) {
+                            sh '''
+                                set +x
+                                set -eu
+
+                                KUBECONFIG_FILE=$(mktemp)
+                                trap 'rm -f "$KUBECONFIG_FILE"' EXIT
+
+                                # Configure Kubernetes authentication
+                                kubectl config --kubeconfig="$KUBECONFIG_FILE" set-cluster employee-lab \
+                                  --server=https://employee-lab-control-plane:6443 \
+                                  --certificate-authority="$K8S_CA" \
+                                  --embed-certs=true
+
+                                kubectl config --kubeconfig="$KUBECONFIG_FILE" set-credentials jenkins-deployer \
+                                  --token="$K8S_TOKEN"
+
+                                kubectl config --kubeconfig="$KUBECONFIG_FILE" set-context employee-lab \
+                                  --cluster=employee-lab \
+                                  --user=jenkins-deployer \
+                                  --namespace=employee-api
+
+                                kubectl config --kubeconfig="$KUBECONFIG_FILE" use-context employee-lab
+
+                                # Capture the current image for rollback
+                                PREVIOUS_IMAGE=$(kubectl --kubeconfig="$KUBECONFIG_FILE" \
+                                  get deployment employee-api \
+                                  -o jsonpath='{.spec.template.spec.containers[?(@.name=="employee-api")].image}')
+
+                                echo "Previous image: $PREVIOUS_IMAGE"
+
+                                if [ -z "$PREVIOUS_IMAGE" ]; then
+                                    echo "Could not determine previous image"
+                                    exit 1
+                                fi
+
+                                # Deploy the new immutable image
+                                kubectl --kubeconfig="$KUBECONFIG_FILE" \
+                                  set image deployment/employee-api \
+                                  employee-api="$DEPLOYMENT_IMAGE"
+
+                                # Verify rollout
+                                if kubectl --kubeconfig="$KUBECONFIG_FILE" \
+                                  rollout status deployment/employee-api --timeout=180s; then
+
+                                    echo "Kubernetes deployment successful!"
+
+                                else
+                                    echo "Deployment failed. Rolling back..."
+
+                                    kubectl --kubeconfig="$KUBECONFIG_FILE" \
+                                      set image deployment/employee-api \
+                                      employee-api="$PREVIOUS_IMAGE"
+
+                                    kubectl --kubeconfig="$KUBECONFIG_FILE" \
+                                      rollout status deployment/employee-api --timeout=180s
+
+                                    echo "Rollback completed. Previous image restored."
+                                    exit 1
+                                fi
+
+                                # Final verification
+                                echo "Final deployment status:"
+                                kubectl --kubeconfig="$KUBECONFIG_FILE" \
+                                  get deployment employee-api
+
+                                echo "Running Kubernetes pods:"
+                                kubectl --kubeconfig="$KUBECONFIG_FILE" \
+                                  get pods -l app=employee-api
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
+
         stage('Publish Latest Tag') {
             steps {
                 withCredentials([
